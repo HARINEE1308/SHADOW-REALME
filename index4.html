@@ -1,0 +1,517 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SHADOW REALM - Dark Guardian</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#05030c;color:white;font-family:Arial}
+canvas{display:block}
+#hud{position:fixed;top:12px;left:12px;z-index:5;display:flex;gap:9px;flex-wrap:wrap}
+.panel{background:#100d20dd;border:1px solid #7654b9;padding:10px 13px;border-radius:9px}
+#healthBar{width:130px;height:8px;background:#333;margin-top:5px}
+#healthFill{height:100%;width:100%;background:#e32e58}
+#topRight{position:fixed;right:12px;top:12px;z-index:5;display:flex;gap:7px}
+.action{padding:12px 15px;background:#291447dd;color:white;border:1px solid #a46cff;border-radius:9px;font-weight:bold}
+#controls{position:fixed;bottom:18px;left:18px;z-index:5;display:grid;grid-template-columns:repeat(3,52px);gap:5px}
+.ctrl{height:48px;border:1px solid #9c72ff;background:#21143dcc;color:white;border-radius:10px;font-size:22px;touch-action:none}
+#actions{position:fixed;bottom:22px;right:15px;z-index:5;display:flex;gap:9px;flex-direction:column}
+#start{position:fixed;inset:0;z-index:10;background:radial-gradient(circle,#24133c,#05030c 75%);display:flex;align-items:center;justify-content:center;text-align:center}
+#start h1{font-size:clamp(35px,7vw,75px);letter-spacing:5px;color:#c6a1ff;text-shadow:0 0 25px #8c36ff}
+#start p{color:#c4b8d7;letter-spacing:2px}
+#start button{margin-top:25px;padding:16px 35px;background:#6c2bb5;color:white;border:1px solid #d1a3ff;border-radius:8px;font-size:17px;font-weight:bold}
+#shop{position:fixed;inset:0;z-index:8;background:#05030ccc;display:none;align-items:center;justify-content:center}
+.shopbox{background:#171024;border:1px solid #a46cff;padding:25px;border-radius:15px;text-align:center;min-width:280px}
+.shopbox button{display:block;width:100%;padding:12px;margin:10px 0;background:#54258b;color:white;border:0;border-radius:7px}
+#message{position:fixed;top:100px;left:50%;transform:translateX(-50%);z-index:6;color:#f5d4ff;text-shadow:0 0 10px #a34dff;font-weight:bold}
+@media(min-width:900px){#controls{opacity:.55}}
+</style>
+</head>
+<body>
+
+<div id="hud">
+ <div class="panel">❤️ HEALTH <div id="healthBar"><div id="healthFill"></div></div></div>
+ <div class="panel">💎 GEMS: <span id="gems">50</span></div>
+ <div class="panel">⚔️ KILLS: <span id="kills">0</span></div>
+ <div class="panel">🛡️ SHIELD: <span id="shieldStatus">LOCKED</span></div>
+</div>
+
+<div id="topRight">
+ <button class="action" onclick="toggleMusic()">♫ MUSIC</button>
+ <button class="action" onclick="openShop()">SHOP</button>
+</div>
+
+<div id="controls">
+ <div></div><button class="ctrl" data-key="ArrowUp">↑</button><div></div>
+ <button class="ctrl" data-key="ArrowLeft">←</button>
+ <button class="ctrl" data-key="ArrowDown">↓</button>
+ <button class="ctrl" data-key="ArrowRight">→</button>
+</div>
+
+<div id="actions">
+ <button class="action" onclick="attack()">⚔️ ATTACK</button>
+ <button class="action" onclick="useShield()">🛡️ SHIELD</button>
+ <button class="action" id="sprintBtn">🏃 SPRINT</button>
+</div>
+
+<div id="message"></div>
+
+<div id="start">
+ <div>
+  <h1>SHADOW REALM</h1>
+  <p>RISE OF THE DARK GUARDIAN</p>
+  <p>ENTER THE FORGOTTEN KINGDOM</p>
+  <button onclick="startGame()">ENTER THE SHADOW REALM</button>
+ </div>
+</div>
+
+<div id="shop">
+ <div class="shopbox">
+  <h2>⚒️ DARK ARMOURY</h2>
+  <p>💎 Gems: <span id="shopGems">50</span></p>
+  <button onclick="buyShield()">🛡️ Unlock Shield – 50 Gems</button>
+  <button onclick="closeShop()">CLOSE</button>
+ </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+let scene,camera,renderer,player,cape,sword;
+let enemies=[],gems=[],projectiles=[],particles=[];
+let keys={},health=100,goldGems=50,kills=0;
+let shieldPurchased=false,shieldActive=false;
+let gameStarted=false,musicOn=true,audioCtx,musicMaster;
+let lastAttack=0,lastDamage=0,walkTime=0;
+const clock=new THREE.Clock();
+const $=id=>document.getElementById(id);
+const message=t=>{
+ $("message").textContent=t;
+ setTimeout(()=>{$("message").textContent=""},1800);
+};
+
+function startGame(){
+ $("start").style.display="none";
+ gameStarted=true;
+ if(!audioCtx)initAudio();
+ else audioCtx.resume();
+}
+
+function initAudio(){
+ try{
+  audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+  musicMaster=audioCtx.createGain();
+  musicMaster.gain.value=.22;
+  musicMaster.connect(audioCtx.destination);
+
+  // Deep cinematic haunted drone
+  function drone(freq,type,volume){
+   const o=audioCtx.createOscillator();
+   const g=audioCtx.createGain();
+   o.type=type;
+   o.frequency.value=freq;
+   g.gain.value=volume;
+   o.connect(g);g.connect(musicMaster);o.start();
+  }
+  drone(55,"sine",.45);
+  drone(82.4,"triangle",.12);
+  drone(110,"sine",.08);
+
+  // Slow atmospheric melody
+  const notes=[110,130.8,146.8,98,164.8,130.8];
+  let noteIndex=0;
+  setInterval(()=>{
+   if(!musicOn||!audioCtx)return;
+   const o=audioCtx.createOscillator();
+   const g=audioCtx.createGain();
+   const filter=audioCtx.createBiquadFilter();
+   filter.type="lowpass";
+   filter.frequency.value=550;
+   o.type="sine";
+   o.frequency.value=notes[noteIndex++%notes.length];
+   g.gain.setValueAtTime(.0001,audioCtx.currentTime);
+   g.gain.exponentialRampToValueAtTime(.09,audioCtx.currentTime+1.2);
+   g.gain.exponentialRampToValueAtTime(.0001,audioCtx.currentTime+5);
+   o.connect(filter);filter.connect(g);g.connect(musicMaster);
+   o.start();o.stop(audioCtx.currentTime+5.1);
+  },3800);
+
+  // Gentle wind-like ambience
+  const buffer=audioCtx.createBuffer(1,audioCtx.sampleRate*2,audioCtx.sampleRate);
+  const data=buffer.getChannelData(0);
+  for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*.3;
+  const noise=audioCtx.createBufferSource();
+  noise.buffer=buffer;noise.loop=true;
+  const filter=audioCtx.createBiquadFilter();
+  filter.type="lowpass";filter.frequency.value=180;
+  const wind=audioCtx.createGain();wind.gain.value=.08;
+  noise.connect(filter);filter.connect(wind);wind.connect(musicMaster);
+  noise.start();
+ }catch(e){console.log(e)}
+}
+
+function toggleMusic(){
+ musicOn=!musicOn;
+ if(audioCtx){
+  musicMaster.gain.setTargetAtTime(musicOn?.22:0,audioCtx.currentTime,.2);
+ }
+ message(musicOn?"MUSIC ON":"MUSIC OFF");
+}
+
+function init(){
+ scene=new THREE.Scene();
+ scene.background=new THREE.Color(0x080511);
+ scene.fog=new THREE.FogExp2(0x080511,.015);
+
+ camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);
+ camera.position.set(0,6,11);
+
+ renderer=new THREE.WebGLRenderer({antialias:true});
+ renderer.setSize(innerWidth,innerHeight);
+ renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+ renderer.shadowMap.enabled=true;
+ document.body.appendChild(renderer.domElement);
+
+ scene.add(new THREE.HemisphereLight(0x9c75d8,0x100816,1.5));
+ const light=new THREE.DirectionalLight(0xb6a0ff,2);
+ light.position.set(8,15,5);
+ light.castShadow=true;
+ scene.add(light);
+
+ const purple=new THREE.PointLight(0x762cff,35,45);
+ purple.position.set(0,7,0);scene.add(purple);
+
+ const floor=new THREE.Mesh(
+  new THREE.PlaneGeometry(160,160),
+  new THREE.MeshStandardMaterial({color:0x151020,roughness:.9})
+ );
+ floor.rotation.x=-Math.PI/2;
+ floor.receiveShadow=true;scene.add(floor);
+
+ const grid=new THREE.GridHelper(160,80,0x47216c,0x241435);
+ grid.position.y=.03;scene.add(grid);
+
+ for(let i=0;i<35;i++){
+  const a=i/35*Math.PI*2,r=23+Math.random()*8;
+  const h=3+Math.random()*7;
+  const pillar=new THREE.Mesh(
+   new THREE.CylinderGeometry(.5,.9,h,6),
+   new THREE.MeshStandardMaterial({color:0x21152d})
+  );
+  pillar.position.set(Math.cos(a)*r,h/2,Math.sin(a)*r);
+  pillar.castShadow=true;scene.add(pillar);
+ }
+
+ // Floating atmospheric particles
+ for(let i=0;i<100;i++){
+  const p=new THREE.Mesh(
+   new THREE.SphereGeometry(.035,5,5),
+   new THREE.MeshBasicMaterial({color:0x9d56ff,transparent:true,opacity:.65})
+  );
+  p.position.set((Math.random()-.5)*70,Math.random()*9,(Math.random()-.5)*70);
+  p.userData={speed:.3+Math.random()*.5};
+  scene.add(p);particles.push(p);
+ }
+
+ createKnight();
+ for(let i=0;i<3;i++)spawnEnemy();
+ for(let i=0;i<18;i++)spawnGem();
+
+ window.addEventListener("resize",resize);
+ animate();
+}
+
+function mat(color,metal=0,rough=.5,emissive=0){
+ return new THREE.MeshStandardMaterial({
+  color,metalness:metal,roughness:rough,emissive
+ });
+}
+function part(parent,geo,material,x,y,z){
+ const m=new THREE.Mesh(geo,material);
+ m.position.set(x,y,z);
+ m.castShadow=true;m.receiveShadow=true;
+ parent.add(m);return m;
+}
+
+function createKnight(){
+ player=new THREE.Group();
+ const armour=mat(0x343444,.85,.3);
+ const gold=mat(0xb78b36,.8,.25);
+ const black=mat(0x100d19,.2,.7);
+ const glow=mat(0x8b39ff,.3,.2,0x6500ff);
+
+ part(player,new THREE.CylinderGeometry(.48,.65,1.2,8),armour,0,1.4,0);
+ part(player,new THREE.SphereGeometry(.42,12,10),armour,0,2.3,0);
+ part(player,new THREE.BoxGeometry(.65,.12,.12),glow,0,2.34,-.37);
+ part(player,new THREE.BoxGeometry(.8,.18,.45),gold,0,2,.02);
+
+ const leftArm=part(player,new THREE.BoxGeometry(.25,.75,.28),armour,-.65,1.45,0);
+ const rightArm=part(player,new THREE.BoxGeometry(.25,.75,.28),armour,.65,1.45,0);
+ player.userData.leftArm=leftArm;
+ player.userData.rightArm=rightArm;
+
+ const leftLeg=part(player,new THREE.BoxGeometry(.28,.9,.3),black,-.3,.48,0);
+ const rightLeg=part(player,new THREE.BoxGeometry(.28,.9,.3),black,.3,.48,0);
+ player.userData.leftLeg=leftLeg;
+ player.userData.rightLeg=rightLeg;
+
+ cape=part(player,new THREE.BoxGeometry(.85,1.5,.12),mat(0x310c4c),0,1.35,.45);
+ cape.rotation.x=-.12;
+
+ sword=part(player,new THREE.BoxGeometry(.12,1.5,.13),gold,.85,1.5,-.1);
+ sword.rotation.z=-.3;
+ part(player,new THREE.BoxGeometry(.5,.1,.2),gold,.85,.95,-.1);
+
+ const shield=part(player,new THREE.CylinderGeometry(.48,.48,.12,6),glow,-.85,1.5,-.1);
+ shield.rotation.z=Math.PI/2;
+ player.position.set(0,0,0);
+ scene.add(player);
+}
+
+function spawnEnemy(){
+ const e=new THREE.Group();
+ const red=mat(0x501521,.4,.3,0x660000);
+ const dark=mat(0x211c29,.6,.5);
+ part(e,new THREE.BoxGeometry(.8,1.2,.5),dark,0,1,0);
+ part(e,new THREE.SphereGeometry(.38,10,8),dark,0,1.85,0);
+ part(e,new THREE.BoxGeometry(.35,.08,.08),red,0,1.87,-.32);
+ part(e,new THREE.BoxGeometry(.2,.8,.2),dark,-.55,.9,0);
+ part(e,new THREE.BoxGeometry(.2,.8,.2),dark,.55,.9,0);
+ e.position.set((Math.random()-.5)*30,0,(Math.random()-.5)*30);
+
+ // Slower enemy speed and slower attack cooldown
+ e.userData={hp:3,shot:0,speed:.8+Math.random()*.25,phase:Math.random()*6};
+ scene.add(e);enemies.push(e);
+}
+
+function spawnGem(){
+ const group=new THREE.Group();
+ const gem= new THREE.Mesh(
+  new THREE.OctahedronGeometry(.32),
+  mat(0x4edfff,.4,.2,0x147dff)
+ );
+ group.add(gem);
+ const halo=new THREE.Mesh(
+  new THREE.TorusGeometry(.48,.025,8,32),
+  new THREE.MeshBasicMaterial({color:0x3e9dff})
+ );
+ halo.rotation.x=Math.PI/2;group.add(halo);
+ group.position.set((Math.random()-.5)*35,.9,(Math.random()-.5)*35);
+ group.userData={phase:Math.random()*6};
+ scene.add(group);gems.push(group);
+}
+
+function attack(){
+ if(!gameStarted)return;
+ const now=performance.now();
+ if(now-lastAttack<500)return;
+ lastAttack=now;
+ sword.rotation.x=-1.1;
+ setTimeout(()=>{if(sword)sword.rotation.x=0},220);
+
+ enemies.forEach(e=>{
+  if(e.position.distanceTo(player.position)<4){
+   e.userData.hp--;
+   if(e.userData.hp<=0){
+    scene.remove(e);
+    enemies=enemies.filter(x=>x!==e);
+    kills++;goldGems+=5;
+    $("kills").textContent=kills;
+    message("+5 GEMS — ENEMY DEFEATED");
+    if(enemies.length===0){
+     setTimeout(()=>{for(let i=0;i<3;i++)spawnEnemy()},1500);
+     message("A NEW ENEMY WAVE IS APPROACHING");
+    }
+   }
+  }
+ });
+}
+
+function useShield(){
+ if(!shieldPurchased){message("UNLOCK SHIELD FOR 50 GEMS IN SHOP");return}
+ shieldActive=!shieldActive;
+ $("shieldStatus").textContent=shieldActive?"ACTIVE":"READY";
+ message(shieldActive?"SHIELD ACTIVATED":"SHIELD DEACTIVATED");
+}
+
+function buyShield(){
+ if(shieldPurchased){message("SHIELD ALREADY UNLOCKED");return}
+ if(goldGems<50){message("NOT ENOUGH GEMS");return}
+ goldGems-=50;shieldPurchased=true;
+ $("shieldStatus").textContent="READY";
+ message("SHIELD UNLOCKED!");
+ updateHUD();closeShop();
+}
+
+function openShop(){
+ $("shop").style.display="flex";
+ $("shopGems").textContent=goldGems;
+}
+function closeShop(){$("shop").style.display="none"}
+
+function updateHUD(){
+ $("gems").textContent=goldGems;
+ $("shopGems").textContent=goldGems;
+ $("healthFill").style.width=health+"%";
+}
+
+function damage(){
+ if(shieldActive)return;
+ const now=performance.now();
+ if(now-lastDamage<1200)return;
+ lastDamage=now;
+ health=Math.max(0,health-8);
+ updateHUD();
+ if(health<=0){
+  gameStarted=false;
+  $("start").style.display="flex";
+  $("start").querySelector("h1").textContent="YOU HAVE FALLEN";
+ }
+}
+
+function resize(){
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+}
+
+function animate(){
+ requestAnimationFrame(animate);
+ if(!scene)return;
+ const dt=Math.min(clock.getDelta(),.04);
+ const time=performance.now()*.001;
+
+ if(gameStarted){
+  let dx=0,dz=0;
+  if(keys.ArrowUp||keys.w)dz-=1;
+  if(keys.ArrowDown||keys.s)dz+=1;
+  if(keys.ArrowLeft||keys.a)dx-=1;
+  if(keys.ArrowRight||keys.d)dx+=1;
+
+  const moving=dx!==0||dz!==0;
+  const sprint=keys.Shift?1.8:1;
+
+  if(moving){
+   const len=Math.hypot(dx,dz);
+   dx/=len;dz/=len;
+   player.position.x+=dx*6*dt*sprint;
+   player.position.z+=dz*6*dt*sprint;
+   player.rotation.y=Math.atan2(dx,dz);
+
+   walkTime+=dt*(keys.Shift?13:8);
+   player.userData.leftLeg.rotation.x=Math.sin(walkTime)*.65;
+   player.userData.rightLeg.rotation.x=-Math.sin(walkTime)*.65;
+   player.userData.leftArm.rotation.x=-Math.sin(walkTime)*.4;
+   player.userData.rightArm.rotation.x=Math.sin(walkTime)*.4;
+   player.position.y=Math.abs(Math.sin(walkTime))*0.07;
+  }else{
+   player.position.y=Math.sin(time*2)*.025;
+   player.userData.leftLeg.rotation.x*=.85;
+   player.userData.rightLeg.rotation.x*=.85;
+   player.userData.leftArm.rotation.x*=.85;
+   player.userData.rightArm.rotation.x*=.85;
+  }
+
+  cape.rotation.x=-.12+Math.sin(time*5)*.12;
+  cape.rotation.z=Math.sin(time*3)*.07;
+
+  player.position.x=Math.max(-65,Math.min(65,player.position.x));
+  player.position.z=Math.max(-65,Math.min(65,player.position.z));
+
+  const desired=new THREE.Vector3(player.position.x,5.5,player.position.z+9);
+  camera.position.lerp(desired,.08);
+  camera.lookAt(player.position.x,1.3,player.position.z);
+
+  // Slow enemies with gradual chase
+  enemies.forEach(e=>{
+   const d=e.position.distanceTo(player.position);
+   if(d>2.2){
+    const direction=player.position.clone().sub(e.position).normalize();
+    e.position.addScaledVector(direction,e.userData.speed*dt);
+    e.lookAt(player.position);
+    e.position.y=Math.abs(Math.sin(time*3+e.userData.phase))*.04;
+   }else damage();
+
+   e.userData.shot+=dt;
+   if(e.userData.shot>5.5&&d<14){
+    e.userData.shot=0;
+    const orb=new THREE.Mesh(
+     new THREE.SphereGeometry(.16,8,8),
+     mat(0xff2255,0,.2,0xff0022)
+    );
+    orb.position.copy(e.position);orb.position.y=1.5;
+    const dir=player.position.clone().add(new THREE.Vector3(0,1,0)).sub(orb.position).normalize();
+    orb.userData={dir};
+    scene.add(orb);projectiles.push(orb);
+   }
+  });
+
+  projectiles.forEach(p=>{
+   p.position.addScaledVector(p.userData.dir,dt*6);
+   if(p.position.distanceTo(player.position)<1.1){
+    damage();scene.remove(p);
+    projectiles=projectiles.filter(x=>x!==p);
+   }
+  });
+
+  // Faster gem collection radius and floating animation
+  gems.forEach(g=>{
+   g.rotation.y+=dt*1.5;
+   g.position.y=.9+Math.sin(time*2.5+g.userData.phase)*.25;
+   if(g.position.distanceTo(player.position)<2.5){
+    goldGems++;
+    scene.remove(g);
+    gems=gems.filter(x=>x!==g);
+    updateHUD();
+    message("+1 GEM");
+    if(gems.length<8)spawnGem();
+   }
+  });
+
+  // Magical ambient particles
+  particles.forEach(p=>{
+   p.position.y+=p.userData.speed*dt*.3;
+   p.position.x+=Math.sin(time+p.position.z)*dt*.12;
+   if(p.position.y>10)p.position.y=0;
+  });
+ }
+
+ renderer.render(scene,camera);
+}
+
+window.addEventListener("keydown",e=>{
+ keys[e.key]=true;
+ if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key))e.preventDefault();
+ if(e.code==="Space")attack();
+ if(e.key.toLowerCase()==="e")openShop();
+});
+window.addEventListener("keyup",e=>keys[e.key]=false);
+
+document.querySelectorAll(".ctrl").forEach(b=>{
+ const k=b.dataset.key;
+ b.addEventListener("pointerdown",e=>{
+  e.preventDefault();keys[k]=true;
+ });
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>{
+  b.addEventListener(ev,()=>keys[k]=false);
+ });
+});
+
+$("sprintBtn").addEventListener("pointerdown",e=>{
+ e.preventDefault();keys.Shift=true;
+});
+["pointerup","pointerleave","pointercancel"].forEach(ev=>{
+ $("sprintBtn").addEventListener(ev,()=>keys.Shift=false);
+});
+
+document.addEventListener("contextmenu",e=>e.preventDefault());
+window.addEventListener("mousedown",e=>{
+ if(e.button===2)useShield();
+});
+
+init();
+updateHUD();
+</script>
+</body>
+</html>
